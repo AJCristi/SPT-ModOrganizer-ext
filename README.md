@@ -57,10 +57,3 @@ Profiles and user data stay in your real SPT install under `SPT/user`.
 
 Server mods stay virtual under `SPT/user/mods` so MO2 can enable and disable
 them cleanly.
-
-## Notes
-
-Some overwrite files are normal, including BepInEx logs/configs, EFT `Logs/`,
-launcher cache, and SPT backup files.
-
-Update SPT outside MO2, then test with a small mod list before enabling all mods.
