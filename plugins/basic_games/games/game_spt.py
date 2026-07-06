@@ -34,11 +34,10 @@ from PyQt6.QtCore import QDir, QFileInfo, qWarning
 
 import mobase
 
-from ..basic_features import BasicModDataChecker, GlobPatterns
 from ..basic_game import BasicGame
 
 
-class SPTModDataChecker(BasicModDataChecker):
+class SPTModDataChecker(mobase.ModDataChecker):
     """Recognise/fix SPT 4.0 mod archive layouts.
 
     Per the SPT wiki (Installing Mods / Mod Types), correctly packaged 4.0 mods
@@ -49,9 +48,11 @@ class SPTModDataChecker(BasicModDataChecker):
     * server mods -> ``SPT/user/mods/<Mod>`` (C#)
     * combination mods ship both
 
-    So ``valid=["BepInEx", "SPT"]`` accepts any correctly structured mod. The
-    ``move`` rules only help loose/legacy client archives (a stray ``plugins``
-    folder or bare ``*.dll``). A bare ``user/`` at the archive root is
+    So a root ``BepInEx`` and/or ``SPT`` folder accepts any correctly structured
+    mod. Root ``*.exe`` helpers are allowed to stay in place without making a
+    helper-only archive valid. The move rules only help loose/legacy client
+    archives (a stray ``plugins`` folder or bare ``*.dll``). A bare ``user/`` at
+    the archive root is
     intentionally NOT marked valid: with GameDataPath="" it would install to
     ``<root>/user`` instead of the correct ``<root>/SPT/user``.
 
@@ -62,25 +63,55 @@ class SPTModDataChecker(BasicModDataChecker):
     layout proves common.
     """
 
+    _MOVE_TARGETS = {
+        "plugins": "BepInEx/",
+        "patchers": "BepInEx/",
+        "config": "BepInEx/",
+    }
+
     def __init__(self) -> None:
-        super().__init__(
-            GlobPatterns(
-                valid=["BepInEx", "SPT"],
-                move={
-                    # order matters: first match wins
-                    "plugins": "BepInEx/",
-                    "patchers": "BepInEx/",
-                    "config": "BepInEx/",
-                    "*.dll": "BepInEx/plugins/",
-                },
-            )
-        )
+        super().__init__()
+
+    def dataLooksValid(
+        self, filetree: mobase.IFileTree
+    ) -> mobase.ModDataChecker.CheckReturn:
+        status = mobase.ModDataChecker.INVALID
+
+        for entry in filetree:
+            name = entry.name().casefold()
+
+            if name.endswith(".exe"):
+                continue
+            if name in {"bepinex", "spt"}:
+                if status is mobase.ModDataChecker.INVALID:
+                    status = mobase.ModDataChecker.VALID
+            elif name in self._MOVE_TARGETS or name.endswith(".dll"):
+                status = mobase.ModDataChecker.FIXABLE
+            else:
+                return mobase.ModDataChecker.INVALID
+
+        return status
+
+    def fix(self, filetree: mobase.IFileTree) -> mobase.IFileTree:
+        for entry in list(filetree):
+            name = entry.name()
+            name_key = name.casefold()
+
+            if name_key.endswith(".exe") or name_key in {"bepinex", "spt"}:
+                continue
+
+            if name_key.endswith(".dll"):
+                filetree.move(entry, "BepInEx/plugins/")
+            elif name_key in self._MOVE_TARGETS:
+                filetree.move(entry, self._MOVE_TARGETS[name_key])
+
+        return filetree
 
 
 class SPTGame(BasicGame, mobase.IPluginFileMapper):
     Name = "SPT Support Plugin"
     Author = "SPT Community"
-    Version = "1.0.1"
+    Version = "1.0.2"
     Description = "Adds support for SPT (Single Player Tarkov), 4.x generation."
 
     GameName = "SPT"
