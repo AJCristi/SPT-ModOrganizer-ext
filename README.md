@@ -8,7 +8,7 @@ Tested with MO2 2.5.2 and SPT 4.0.13.
 
 | Requirement | Version |
 | --- | --- |
-| Mod Organizer 2 | 2.5.2 or newer recommended |
+| Mod Organizer 2 | 2.5.0 or newer; 2.5.2 recommended |
 | SPT | 4.x |
 | Windows | Required |
 

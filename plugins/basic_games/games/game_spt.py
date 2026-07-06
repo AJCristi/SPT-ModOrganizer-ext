@@ -80,7 +80,7 @@ class SPTModDataChecker(BasicModDataChecker):
 class SPTGame(BasicGame, mobase.IPluginFileMapper):
     Name = "SPT Support Plugin"
     Author = "SPT Community"
-    Version = "1.0.0"
+    Version = "1.0.1"
     Description = "Adds support for SPT (Single Player Tarkov), 4.x generation."
 
     GameName = "SPT"
@@ -111,9 +111,17 @@ class SPTGame(BasicGame, mobase.IPluginFileMapper):
 
     def init(self, organizer: mobase.IOrganizer) -> bool:
         BasicGame.init(self, organizer)
-        self._register_feature(SPTModDataChecker())
+        self._register_mod_data_checker(SPTModDataChecker())
         organizer.onAboutToRun(lambda _path: self._on_about_to_run())
         organizer.onFinishedRun(lambda _path, _result: self._sync_runtime_overwrite())
+        return True
+
+    def _register_mod_data_checker(self, checker: mobase.ModDataChecker) -> bool:
+        register_feature = getattr(self, "_register_feature", None)
+        if callable(register_feature):
+            return register_feature(checker)
+
+        self._featureMap[mobase.ModDataChecker] = checker
         return True
 
     def executables(self) -> list[mobase.ExecutableInfo]:
