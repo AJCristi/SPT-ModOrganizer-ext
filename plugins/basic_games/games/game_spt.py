@@ -27,6 +27,7 @@ virtual tree so MO2 manages server mods like any other mod.
 
 from __future__ import annotations
 
+import filecmp
 import shutil
 from pathlib import Path
 
@@ -133,6 +134,14 @@ class SPTGame(BasicGame, mobase.IPluginFileMapper):
         "SPT/user/sptRegistry",
         "SPT/user/sptSettings",
     )
+    # SPT patches Assembly-CSharp.dll in place; keep it and its backup on real
+    # disk instead of splitting the patch flow across overwrite.
+    _CORE_PATCH_BACKUP = "EscapeFromTarkov_Data/Managed/Assembly-CSharp.dll.spt-bak"
+    _CORE_PATCH_WRITE_THROUGH_FILES = (
+        "EscapeFromTarkov_Data/Managed/Assembly-CSharp.dll",
+        _CORE_PATCH_BACKUP,
+    )
+    _SERVER_EXECUTABLE = "spt.server.exe"
     _RUNTIME_USER_DIR = "SPT/user"
     _RUNTIME_SYNC_EXCLUDES = {"mods"}
 
@@ -143,8 +152,8 @@ class SPTGame(BasicGame, mobase.IPluginFileMapper):
     def init(self, organizer: mobase.IOrganizer) -> bool:
         BasicGame.init(self, organizer)
         self._register_mod_data_checker(SPTModDataChecker())
-        organizer.onAboutToRun(lambda _path: self._on_about_to_run())
-        organizer.onFinishedRun(lambda _path, _result: self._sync_runtime_overwrite())
+        organizer.onAboutToRun(self._on_about_to_run)
+        organizer.onFinishedRun(lambda path, _result: self._on_finished_run(path))
         return True
 
     def _register_mod_data_checker(self, checker: mobase.ModDataChecker) -> bool:
@@ -187,17 +196,62 @@ class SPTGame(BasicGame, mobase.IPluginFileMapper):
             m.source = real
             m.destination = real
             result.append(m)
+
+        for rel in self._CORE_PATCH_WRITE_THROUGH_FILES:
+            real = game.absoluteFilePath(rel)
+            if not Path(real).parent.is_dir():
+                continue
+
+            m = mobase.Mapping()
+            m.createTarget = True
+            m.isDirectory = False
+            m.source = real
+            m.destination = real
+            result.append(m)
         return result
 
-    def _on_about_to_run(self) -> bool:
-        # Flush previous SPT runtime output before building a new VFS tree.
-        self._sync_runtime_overwrite()
+    def _on_about_to_run(self, path: str) -> bool:
+        # Flush previous SPT output before building a new VFS tree.
+        self._sync_core_patch_overwrite()
+        if Path(path).name.casefold() == self._SERVER_EXECUTABLE:
+            self._sync_runtime_overwrite()
 
         game = self.gameDirectory()
         if game.exists():
             for rel in self._WRITE_THROUGH_DIRS:
                 Path(game.absoluteFilePath(rel)).mkdir(parents=True, exist_ok=True)
         return True
+
+    def _on_finished_run(self, path: str) -> None:
+        self._sync_core_patch_overwrite()
+        if Path(path).name.casefold() == self._SERVER_EXECUTABLE:
+            self._sync_runtime_overwrite()
+
+    def _sync_core_patch_overwrite(self) -> None:
+        source = Path(self._organizer.overwritePath()) / self._CORE_PATCH_BACKUP
+        if not source.is_file():
+            return
+
+        target = Path(self.gameDirectory().absoluteFilePath(self._CORE_PATCH_BACKUP))
+        if not target.parent.is_dir():
+            qWarning(f"SPT: cannot sync core patch backup; missing {target.parent}")
+            return
+
+        try:
+            if not target.exists():
+                shutil.move(str(source), str(target))
+            elif target.is_file() and filecmp.cmp(source, target, shallow=False):
+                source.unlink()
+            else:
+                qWarning(
+                    f"SPT: core patch backup conflict; leaving overwrite file at {source}"
+                )
+                return
+        except OSError as error:
+            qWarning(f"SPT: failed to sync core patch backup {source}: {error}")
+            return
+
+        self._remove_empty_dirs(source.parents[1])
 
     def _sync_runtime_overwrite(self) -> None:
         overwrite_user = Path(self._organizer.overwritePath()) / self._RUNTIME_USER_DIR
