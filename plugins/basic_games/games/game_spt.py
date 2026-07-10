@@ -28,6 +28,7 @@ virtual tree so MO2 manages server mods like any other mod.
 from __future__ import annotations
 
 import filecmp
+import os
 import shutil
 from pathlib import Path
 
@@ -50,18 +51,17 @@ class SPTModDataChecker(mobase.ModDataChecker):
     * combination mods ship both
 
     So a root ``BepInEx`` and/or ``SPT`` folder accepts any correctly structured
-    mod. Root ``*.exe`` helpers are allowed to stay in place without making a
-    helper-only archive valid. The move rules only help loose/legacy client
-    archives (a stray ``plugins`` folder or bare ``*.dll``). A bare ``user/`` at
-    the archive root is
+    mod. Extra root files are allowed to stay in place without making a
+    file-only archive valid. The move rules only help loose/legacy client
+    archives with a stray ``plugins``, ``patchers``, or ``config`` folder. A bare
+    ``user/`` at the archive root is
     intentionally NOT marked valid: with GameDataPath="" it would install to
     ``<root>/user`` instead of the correct ``<root>/SPT/user``.
 
-    Deliberately conservative: anything else is left INVALID rather than guessed
-    at (a manual-install prompt beats a wrong auto-install). A single
-    arbitrarily-named wrapper folder (e.g. ``MyMod v1.2/`` containing
-    ``BepInEx/``) is not yet auto-unfolded; revisit with real samples if that
-    layout proves common.
+    Unknown root directories are left INVALID rather than guessed at (a
+    manual-install prompt beats a wrong auto-install). A single arbitrarily-named
+    wrapper folder (e.g. ``MyMod v1.2/`` containing ``BepInEx/``) is not yet
+    auto-unfolded; revisit with real samples if that layout proves common.
     """
 
     _MOVE_TARGETS = {
@@ -81,12 +81,12 @@ class SPTModDataChecker(mobase.ModDataChecker):
         for entry in filetree:
             name = entry.name().casefold()
 
-            if name.endswith(".exe"):
+            if entry.isFile():
                 continue
             if name in {"bepinex", "spt"}:
                 if status is mobase.ModDataChecker.INVALID:
                     status = mobase.ModDataChecker.VALID
-            elif name in self._MOVE_TARGETS or name.endswith(".dll"):
+            elif name in self._MOVE_TARGETS:
                 status = mobase.ModDataChecker.FIXABLE
             else:
                 return mobase.ModDataChecker.INVALID
@@ -98,11 +98,10 @@ class SPTModDataChecker(mobase.ModDataChecker):
             name = entry.name()
             name_key = name.casefold()
 
-            if name_key.endswith(".exe") or name_key in {"bepinex", "spt"}:
+            if entry.isFile():
                 continue
-
-            if name_key.endswith(".dll"):
-                filetree.move(entry, "BepInEx/plugins/")
+            if name_key in {"bepinex", "spt"}:
+                continue
             elif name_key in self._MOVE_TARGETS:
                 filetree.move(entry, self._MOVE_TARGETS[name_key])
 
@@ -112,7 +111,7 @@ class SPTModDataChecker(mobase.ModDataChecker):
 class SPTGame(BasicGame, mobase.IPluginFileMapper):
     Name = "SPT Support Plugin"
     Author = "SPT Community"
-    Version = "1.0.2"
+    Version = "1.1"
     Description = "Adds support for SPT (Single Player Tarkov), 4.x generation."
 
     GameName = "SPT"
@@ -141,6 +140,28 @@ class SPTGame(BasicGame, mobase.IPluginFileMapper):
         "EscapeFromTarkov_Data/Managed/Assembly-CSharp.dll",
         _CORE_PATCH_BACKUP,
     )
+    _POWERSHELL_EXECUTABLE = (
+        Path(os.environ.get("SYSTEMROOT", r"C:\Windows"))
+        / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    )
+    _COMBINED_EXECUTABLE = _POWERSHELL_EXECUTABLE.name.casefold()
+    _COMBINED_LAUNCH_COMMAND = (
+        "$config = Get-Content '.\\SPT_Data\\configs\\http.json' -Raw "
+        "| ConvertFrom-Json; "
+        "$serverHost = $config.backendIp; $serverPort = $config.backendPort; "
+        "$server = Start-Process '.\\SPT.Server.exe' -WorkingDirectory $PWD "
+        "-PassThru; "
+        "while (-not $server.HasExited) { "
+        "$client = [Net.Sockets.TcpClient]::new(); "
+        "try { $ready = "
+        "$client.ConnectAsync($serverHost, $serverPort).Wait(500) "
+        "-and $client.Connected } "
+        "catch { $ready = $false } finally { $client.Dispose() }; "
+        "if ($ready) { "
+        "Start-Process '.\\SPT.Launcher.exe' -WorkingDirectory $PWD; exit 0 }; "
+        "Start-Sleep -Milliseconds 500 }; "
+        "exit $server.ExitCode"
+    )
     _SERVER_EXECUTABLE = "spt.server.exe"
     _RUNTIME_USER_DIR = "SPT/user"
     _RUNTIME_SYNC_EXCLUDES = {"mods"}
@@ -168,6 +189,16 @@ class SPTGame(BasicGame, mobase.IPluginFileMapper):
         game = self.gameDirectory()
         spt_dir = QDir(game.absoluteFilePath("SPT"))
         return [
+            mobase.ExecutableInfo(
+                "Launch SPT",
+                QFileInfo(str(self._POWERSHELL_EXECUTABLE)),
+            )
+            .withArgument("-NoProfile")
+            .withArgument("-WindowStyle")
+            .withArgument("Hidden")
+            .withArgument("-Command")
+            .withArgument(self._COMBINED_LAUNCH_COMMAND)
+            .withWorkingDirectory(spt_dir),
             mobase.ExecutableInfo(
                 "SPT Server",
                 QFileInfo(game.absoluteFilePath("SPT/SPT.Server.exe")),
@@ -213,7 +244,10 @@ class SPTGame(BasicGame, mobase.IPluginFileMapper):
     def _on_about_to_run(self, path: str) -> bool:
         # Flush previous SPT output before building a new VFS tree.
         self._sync_core_patch_overwrite()
-        if Path(path).name.casefold() == self._SERVER_EXECUTABLE:
+        if Path(path).name.casefold() in {
+            self._COMBINED_EXECUTABLE,
+            self._SERVER_EXECUTABLE,
+        }:
             self._sync_runtime_overwrite()
 
         game = self.gameDirectory()
@@ -224,7 +258,10 @@ class SPTGame(BasicGame, mobase.IPluginFileMapper):
 
     def _on_finished_run(self, path: str) -> None:
         self._sync_core_patch_overwrite()
-        if Path(path).name.casefold() == self._SERVER_EXECUTABLE:
+        if Path(path).name.casefold() in {
+            self._COMBINED_EXECUTABLE,
+            self._SERVER_EXECUTABLE,
+        }:
             self._sync_runtime_overwrite()
 
     def _sync_core_patch_overwrite(self) -> None:

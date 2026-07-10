@@ -1,59 +1,85 @@
-# SPT Support Plugin for Mod Organizer 2
+# SPT plugin for Mod Organizer 2
 
-Use Mod Organizer 2 to manage SPT 4.x client and server mods.
+Manage SPT 4.x client and server mods with Mod Organizer 2. Tested with MO2
+2.5.2 and SPT 4.0.13 on Windows.
 
-Tested with MO2 2.5.2 and SPT 4.0.13.
+SPT 3.x/Aki is not supported.
 
 ## Requirements
 
-| Requirement | Version |
+| Software | Version |
 | --- | --- |
 | Mod Organizer 2 | 2.5.0 or newer; 2.5.2 recommended |
 | SPT | 4.x |
 | Windows | Required |
 
-SPT 3.x/Aki is not supported.
-
-## Install
+## Installation
 
 1. Close MO2.
-2. Download the release zip.
-3. Extract it into your MO2 install folder.
-4. Start MO2 and create/select an SPT instance.
-5. When asked for the game folder, choose the SPT client root.
+2. Extract the release zip into the MO2 installation folder.
+3. Start MO2 and create or select an SPT instance.
+4. Select the SPT client root when MO2 asks for the game folder.
 
-Choose the folder with `EscapeFromTarkov.exe`, `BepInEx`, `winhttp.dll`, and the
-nested `SPT` folder.
+The client root contains `EscapeFromTarkov.exe`, `BepInEx`, `winhttp.dll`, and
+the `SPT` folder. For example, select `C:\Games\SPT`, not
+`C:\Games\SPT\SPT`.
 
-Correct: `C:\Games\SPT`
+## Launching SPT
 
-Wrong: `C:\Games\SPT\SPT`
+Select `Launch SPT` in MO2 and click `Run`. It starts the server and opens the
+launcher once the server is accepting connections. The server, launcher, and
+game all use the same virtual mod setup.
 
-## Launch
+A PowerShell window may briefly appear while the launch process starts.
 
-Run these from MO2:
+The separate `SPT Server` and `SPT Launcher` entries are useful for
+troubleshooting. To use them:
 
-1. `SPT Server`
-2. `SPT Launcher`
+1. Run `SPT Server` from MO2.
+2. Click `Unlock` in MO2's lock dialog.
+3. Run `SPT Launcher` from MO2.
 
-Wait for the server to finish starting before opening the launcher.
+Always start the launcher through MO2. A launcher started from File Explorer
+cannot see enabled client mods.
 
-## Mods
+## Installing mods
 
-Install mods through MO2 like normal.
+Install mod archives through MO2 as usual.
 
-| Mod Type | Expected Path |
+| Mod type | Archive path |
 | --- | --- |
-| Client/BepInEx mods | `BepInEx/plugins/...` |
-| Server mods | `SPT/user/mods/...` |
+| Client/BepInEx mod | `BepInEx/plugins/...` |
+| Server mod | `SPT/user/mods/...` |
 
-Most SPT 4.x mods should contain `BepInEx/`, `SPT/`, or both.
+An archive can contain `BepInEx/`, `SPT/`, or both. Extra top-level files such
+as readmes and configurators are kept.
 
-Loose client DLL mods are installed to `BepInEx/plugins/` automatically.
+## User data
 
-## Saves
+Profiles, logs, launcher data, certificates, and settings stay in the real SPT
+installation under `SPT/user`. Server mods stay virtual under
+`SPT/user/mods`, so enabling or disabling a mod in MO2 does not alter the SPT
+installation.
 
-Profiles and user data stay in your real SPT install under `SPT/user`.
+## Troubleshooting
 
-Server mods stay virtual under `SPT/user/mods` so MO2 can enable and disable
-them cleanly.
+### Mods load on the server but not in the game
+
+The launcher was probably started outside MO2. Close the game, launcher, and
+server, then use `Launch SPT` from MO2.
+
+### Core Patch Failed
+
+Close MO2, the SPT server, the launcher, and Escape from Tarkov before trying to
+recover.
+
+1. Back up `SPT/user/profiles`.
+2. Restore or reinstall a clean, matching SPT game root.
+3. Check that `EscapeFromTarkov_Data/Managed/Assembly-CSharp.dll` exists and is
+   not empty.
+4. Remove or quarantine
+   `<MO2 install>/overwrite/EscapeFromTarkov_Data/Managed`.
+5. Install the fixed plugin before launching SPT through MO2 again.
+
+Do not restore `Assembly-CSharp.dll.spt-bak` from MO2's overwrite folder unless
+you have independently verified its game version and contents.
